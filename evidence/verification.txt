@@ -1,0 +1,164 @@
+VSFS Inspector — captured verification
+Date: 2026-12-08
+
+Environment: Linux x86_64
+Python: 3.12.16
+gcc (Debian 14.2.0-19) 14.2.0
+GNU Make 4.4.1
+
+$ make clean all
+rm -f statimg statimg-sanitize
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g -o statimg statimg.c
+[exit 0]
+
+$ make test
+python3 tests/verify.py ./statimg
+PASS clean.img (exit 0)
+PASS bad_magic.img (exit 1)
+PASS cycle.img (exit 1)
+PASS dir_links.img (exit 1)
+PASS dup_block.img (exit 1)
+PASS leak_block.img (exit 1)
+PASS orphan.img (exit 1)
+PASS unmarked_block.img (exit 1)
+PASS metadata-pointer.img (exit 1)
+PASS invalid-indirect.img (exit 1)
+PASS invalid-indirect-entry.img (exit 1)
+PASS out-of-range-dirent.img (exit 1)
+PASS full-width-name.img (exit 0)
+PASS bad-layout.img (exit 1)
+PASS truncated.img (exit 2)
+PASS missing file (exit 2)
+PASS missing argument (exit 2)
+PASS read-only SHA-256 check (8 supplied images unchanged)
+RESULT 17/17 invocation checks passed; supplied images unchanged
+[exit 0]
+
+$ ASAN_OPTIONS=detect_leaks=0 make test-sanitize
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g \
+	-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -o statimg-sanitize statimg.c
+python3 tests/verify.py ./statimg-sanitize
+PASS clean.img (exit 0)
+PASS bad_magic.img (exit 1)
+PASS cycle.img (exit 1)
+PASS dir_links.img (exit 1)
+PASS dup_block.img (exit 1)
+PASS leak_block.img (exit 1)
+PASS orphan.img (exit 1)
+PASS unmarked_block.img (exit 1)
+PASS metadata-pointer.img (exit 1)
+PASS invalid-indirect.img (exit 1)
+PASS invalid-indirect-entry.img (exit 1)
+PASS out-of-range-dirent.img (exit 1)
+PASS full-width-name.img (exit 0)
+PASS bad-layout.img (exit 1)
+PASS truncated.img (exit 2)
+PASS missing file (exit 2)
+PASS missing argument (exit 2)
+PASS read-only SHA-256 check (8 supplied images unchanged)
+RESULT 17/17 invocation checks passed; supplied images unchanged
+[exit 0]
+
+$ ./statimg test_imgs/bad_magic.img
+ERROR bad_superblock magic=0xdeadbeef
+STATUS corrupt errors=1
+[exit 1]
+
+$ ./statimg test_imgs/clean.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+STATUS clean
+[exit 0]
+
+$ ./statimg test_imgs/cycle.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ENTRY path=/docs/loop inode=0 type=DIR size=128 links=4 blocks=[7]
+ERROR dir_cycle path=/docs/loop inode=0
+STATUS corrupt errors=1
+[exit 1]
+
+$ ./statimg test_imgs/dir_links.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=1 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=1 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR dangling_dirent path=/docs/ghost.txt inode=5
+ERROR link_count_mismatch inode=1 expected=1 actual=2
+STATUS corrupt errors=2
+[exit 1]
+
+$ ./statimg test_imgs/dup_block.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=1200 links=2 blocks=[8,10]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=1200 links=2 blocks=[8,10]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR duplicate_block block=10 first_inode=1 second_inode=3
+STATUS corrupt errors=1
+[exit 1]
+
+$ ./statimg test_imgs/leak_block.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR leaked_block block=25
+STATUS corrupt errors=1
+[exit 1]
+
+$ ./statimg test_imgs/orphan.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR inode_bitmap_mismatch inode=4 bitmap=0 type=FILE
+ERROR orphan_inode inode=4
+STATUS corrupt errors=2
+[exit 1]
+
+$ ./statimg test_imgs/unmarked_block.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR unmarked_block inode=3 block=20
+STATUS corrupt errors=1
+[exit 1]
+
+FAILURE-INJECTION CHECK OF TEST HARNESS
+A temporary fake checker delegated clean.img to the real checker,
+but returned unexpected exit 2 on every corrupt image.
+Original Makefile test target exit: 0 (unexpected failure ignored)
+Strict runner exit: 1 (unexpected failure rejected)
+
+SHA-256: supplied fixture bytes in published repository
+4ff383cf51823997a83b0633a0c72bc39db03a27205d7191f123fb290483d4d8  test_imgs/bad_magic.img
+0a925d2df9578141d0eb8445eaf01cac49f0d99e4d2bb279811ebdd45346477c  test_imgs/clean.img
+3d7dd3be3c70e2a1f7b14826b9d6c9ef08101fb2273220e05d18ea9924e402d8  test_imgs/cycle.img
+8bb5c694186c359646a1c7dff7a3847a44bb7103983992caee52d3d96e3f4def  test_imgs/dir_links.img
+dbbbaafbf137097e1e320ea3d596c76c63d03fa34980963f574c7c357aa98937  test_imgs/dup_block.img
+b1f4312e77b757aac742c2ffd34ef7db1a28a85773bd2a9eefdaeed99f4a3d92  test_imgs/leak_block.img
+826defa14c85b5417b5c48d3ea6b070188e57bf32b1f252161e406575af75287  test_imgs/orphan.img
+61f3b8d51893feddbdfb8fbed550a6300e5682b86cb59ef6dd1cd106ce795678  test_imgs/unmarked_block.img
+
+C source equivalence: matches the upload after replacing only the
+completed comment label "TODO (Stage" with "Course contract (Stage".
+
+Scope notes:
+- Sanitizer run: address and undefined-behavior checks enabled.
+- LeakSanitizer disabled because tracing prevents it from operating here.
+- Valgrind not installed; no Valgrind or leak-check result is claimed.
+- These tests cover selected cases, not every possible malformed image.
+- New runner and Makefile test targets were added during portfolio preparation
+  with AI assistance; the uploaded C implementation logic is preserved.
